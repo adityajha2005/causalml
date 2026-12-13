@@ -45,6 +45,7 @@ class BaseDRLearner(BaseLearner):
         treatment_effect_learner=None,
         ate_alpha=0.05,
         control_name=0,
+        p_clip_bounds=(0.02, 0.98),
     ):
         """Initialize a DR-learner.
 
@@ -56,6 +57,9 @@ class BaseDRLearner(BaseLearner):
             treatment_effect_learner (optional): a model to estimate treatment effects in the treatment group
             ate_alpha (float, optional): the confidence level alpha of the ATE estimate
             control_name (str or int, optional): name of control group
+            p_clip_bounds (tuple, optional): lower and upper bounds for clipping propensity scores
+                before they are inverted in the doubly robust pseudo-outcome, as in
+                ``causalml.metrics.cate_scoring.compute_dr_pseudo_outcomes``
 
         Note: arguments are stored verbatim (scikit-learn convention) so that
         ``get_params`` / ``clone`` work correctly. Model construction is deferred
@@ -69,6 +73,7 @@ class BaseDRLearner(BaseLearner):
         self.treatment_effect_learner = treatment_effect_learner
         self.ate_alpha = ate_alpha
         self.control_name = control_name
+        self.p_clip_bounds = p_clip_bounds
         # Sentinel so estimate_ate(pretrain=True) raises a clean ValueError
         # instead of AttributeError when called before fit().
         self.propensity = {}
@@ -216,7 +221,7 @@ class BaseDRLearner(BaseLearner):
                 X_filt = filter_mask(X_tau, mask)
                 y_filt = y_tau[mask]
                 w_filt = (treatment_tau_np[mask] == group).astype(int)
-                p_filt = cur_p[group][mask]
+                p_filt = np.clip(cur_p[group][mask], *self.p_clip_bounds)
                 mu_t = self.models_mu_t[group][ifold].predict(X_filt)
                 mu_c = self.models_mu_c[ifold].predict(X_filt)
                 dr = (
@@ -551,6 +556,7 @@ class BaseDRRegressor(BaseDRLearner):
         treatment_effect_learner=None,
         ate_alpha=0.05,
         control_name=0,
+        p_clip_bounds=(0.02, 0.98),
     ):
         super().__init__(
             learner=learner,
@@ -559,6 +565,7 @@ class BaseDRRegressor(BaseDRLearner):
             treatment_effect_learner=treatment_effect_learner,
             ate_alpha=ate_alpha,
             control_name=control_name,
+            p_clip_bounds=p_clip_bounds,
         )
 
 
@@ -573,6 +580,7 @@ class BaseDRClassifier(BaseDRLearner):
         treatment_effect_learner=None,
         ate_alpha=0.05,
         control_name=0,
+        p_clip_bounds=(0.02, 0.98),
     ):
         super().__init__(
             learner=learner,
@@ -581,6 +589,7 @@ class BaseDRClassifier(BaseDRLearner):
             treatment_effect_learner=treatment_effect_learner,
             ate_alpha=ate_alpha,
             control_name=control_name,
+            p_clip_bounds=p_clip_bounds,
         )
 
     def predict(
@@ -645,11 +654,14 @@ class BaseDRClassifier(BaseDRLearner):
 
 
 class XGBDRRegressor(LearnerKwargsMixin, BaseDRRegressor):
-    def __init__(self, ate_alpha=0.05, control_name=0, **kwargs):
+    def __init__(
+        self, ate_alpha=0.05, control_name=0, p_clip_bounds=(0.02, 0.98), **kwargs
+    ):
         """Initialize a DR-learner with two XGBoost models."""
         super().__init__(
             learner=XGBRegressor(**kwargs),
             ate_alpha=ate_alpha,
             control_name=control_name,
+            p_clip_bounds=p_clip_bounds,
         )
         self.learner_kwargs = kwargs
